@@ -174,8 +174,15 @@ class CodeGPT(nn.Module):
 
 
 def save_checkpoint(path, model, tokenizer_path, **extra):
+    """Weights for inference, stored as fp16 (loading converts them back). Tensors the model shares,
+    like the tied embedding and output layer, are stored once. Resuming training uses its own file."""
     Path(path).parent.mkdir(parents=True, exist_ok=True)
-    state = {k: v.detach().float().cpu() if v.is_floating_point() else v.cpu() for k, v in model.state_dict().items()}
+    state, seen = {}, {}
+    for k, v in model.state_dict().items():
+        key = (v.data_ptr(), v.shape)
+        if key not in seen:
+            seen[key] = v.detach().half().cpu() if v.is_floating_point() else v.cpu()
+        state[k] = seen[key]
     torch.save({"version": 2, "config": asdict(model.cfg), "model": state,
                 "tokenizer": str(tokenizer_path), **extra}, path)
 

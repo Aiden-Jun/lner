@@ -26,9 +26,9 @@ DATA_PATH = "data/python_corpus.txt"
 DATA_LIMIT_MB = 750
 
 VOCAB_SIZE = 12000
-TOKENIZER_PATH = "tokenizers/python_bpe_tokenizer.json"
+TOKENIZER_PATH = "tokenizers/v1/python.json"
 SPECIAL_TOKENS = ["<PAD>", "<UNK>"]
-MODEL_PATH = "models/python_model.pt"
+MODEL_PATH = "models/v1/python.pt"
 
 GPU = ""
 

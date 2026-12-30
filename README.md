@@ -1,94 +1,75 @@
-# LNER - Lightweight Language Model for Code Completion
+# lner
 
-LNER is a GPT-style language model built with PyTorch. It generates code completions using custom-trained transformer models for Python and C++.
+A small model that finishes Python code as you type, trained from scratch.
 
-## Features
+It has 20 million parameters (tiny next to chat models), which is enough to learn the patterns of Python:
+imports, names, common calls and how lines usually end. It runs on a laptop and a suggestion takes
+about 40 ms. It completes code; it doesn't chat, explain or write programs from a description.
 
-- Custom byte-level BPE tokenizer
-- Decoder-only Transformer with causal self-attention
-- GPU-accelerated training with CUDA
-- Lazy dataset loading
-- Cross-device inference (CUDA, Apple MPS, CPU)
-- PySide6 desktop code editor
-- Syntax highlighting and ghost-text suggestions
-- Background completion generation
+## How well it works
 
-## Model Architecture
+Tested on Python files it never saw during training:
 
-| Parameter | Value |
-|---|---:|
-| Transformer layers | 6 |
-| Attention heads | 8 |
-| Model dimension | 256 |
-| Feed-forward dimension | 1,024 |
-| Vocabulary size | 12,000 |
-| Context length | 256 tokens |
+| | Old model (v1) | Current model (v2) |
+|---|---|---|
+| Finishes the line exactly right | 0% | 25% |
+| Also reading the code after the cursor | – | 27% |
+| How close a typical suggestion is (0–1) | 0.13 | 0.59 |
+| Time per suggestion | 130 ms | 37 ms |
 
-## Requirements
+Some real suggestions (▌ is the cursor):
 
-- Python
-- PyTorch
-- Hugging Face Tokenizers
-- PySide6
-- psutil
-
-Install dependencies:
-
-```bash
-pip install torch tokenizers PySide6 psutil
+```text
+import pandas as ▌                  →  pd
+for i, item in enum▌                →  erate(item):
+except ▌                            →  ValueError:
+with open(path) as f:
+    ▌                               →  data = json.load(f)   (when `return data` comes after)
 ```
 
-## Overview
+It's good at continuing patterns and weak at logic: it will happily write a plausible but wrong
+function body, so treat suggestions like autocomplete, not like answers.
 
-LNER was built to explore language model development, from tokenization and transformer implementation to training and integration.
-
-It is designed for short code completions rather than complex code generation.
-
-## Future Work
-
-- Expand training datasets
-- Improve completion quality
-- Add performance benchmarks
-- Optimize inference speed
-
-## v2 model (branch `model-v2`)
-
-v2 is a rewrite of the model and training pipeline, in `v2/`. v1 (`training.py`, `models/python_model.pt`, `models/cpp_inline_10m.pt`) is unchanged, so the two can be compared with `compare.py`.
-
-What changed from v1:
-
-| | v1 | v2 |
-|---|---|---|
-| Training examples | one line each, padded to 256 tokens (~96% padding) | whole files packed into one stream, separated by `<\|endoftext\|>` |
-| Code after the cursor | ignored | fill-in-the-middle: half of training is suffix → prefix → middle, so it can use what comes after the cursor |
-| Architecture | learned positions, LayerNorm, GELU | RoPE, RMSNorm, SwiGLU, tied embeddings, flash attention |
-| Size (small preset) | 11M params, 256-token context | ~20M params, 512-token context |
-| Training | fixed LR schedule, no validation | warmup + cosine, grad clipping, bf16 on CUDA, held-out validation, best-checkpoint saving, `--resume` |
-| Data | as-is | drops minified/generated/binary files and exact duplicates |
-| Inference | samples at temperature 0.7, recomputes everything each token | greedy by default, KV cache, stops at end of line or block, token healing (no more `import numpy as  numpy`) |
-
-### Usage
+## Try it
 
 ```bash
 pip install -r requirements.txt
-
-# 1. Tokenizer + token files (folders of source, .jsonl/.json.gz/.parquet dataset files, or a big .txt)
-python -m v2.prepare --name python --input path/to/python/code another/folder
-
-# 2. Train (~20M params). Add --compile on an NVIDIA GPU. Ctrl-C safe: rerun with --resume.
-python -m v2.train --name python
-
-# 3. Try it
-python -m v2.complete --model models/v2/python.pt "def read_json(path):\n    with open(path) as f:\n        return "
-
-# 4. Compare with v1 on held-out files
-python compare.py --lang python
+python -m v2.complete --model models/v2/python.pt "import numpy as "
 ```
 
-Use `--name cpp` (and `--lang cpp` for `compare.py`) for C++. Tests: `python -m unittest discover tests -v`.
+From Python:
 
-### Training data
+```python
+from v2.complete import Completer
 
-About 1-3 GB of clean code per language suits the small preset; more helps. Good sources:
-- Hugging Face: `codeparrot/codeparrot-clean` (Python, `.json.gz` shards), `bigcode/the-stack-dedup` (any language, `.parquet`, gated: accept terms first; reading it needs `pip install pyarrow`). Download a few shards and pass the folder to `--input`.
-- Or `git clone --depth 1` well-written repos and pass the folders.
+c = Completer("models/v2/python.pt")
+c.complete("def add(a, b):\n    return ")             # the rest of the line
+c.complete(code_before, suffix=code_after)             # fill a gap using the code after the cursor
+c.complete(code_before, stop="block")                  # several lines
+```
+
+## Train your own
+
+The included model was trained for about 17 hours on a Mac, on 2 GB of Python from
+[codeparrot-clean](https://huggingface.co/datasets/codeparrot/codeparrot-clean). Download a few of its
+`.json.gz` files (or point it at any folders of code), then:
+
+```bash
+python -m v2.prepare --name python --input path/to/data   # clean the code and build the tokenizer
+python -m v2.train --name python                           # train; stop any time, continue with --resume
+python compare.py --lang python                            # score it against the old model
+```
+
+Training works on Apple Silicon, NVIDIA GPUs or the CPU. The same steps work for other languages,
+for example `--name cpp --lang cpp`.
+
+## What's in here
+
+- `v2/`: the model, training and completion code
+- `models/v2/`, `tokenizers/v2/`: the trained Python model
+- `v1/`, `models/v1/`, `tokenizers/v1/`: the first version, kept to compare against
+- `compare.py`: the test behind the table above
+- `scripts/`: a launcher that trains on a Mac without it falling asleep
+- `tests/`: run with `python -m unittest discover tests`
+
+MIT licensed.

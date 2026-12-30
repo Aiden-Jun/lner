@@ -1,4 +1,4 @@
-"""Score the v1 model (training.py) against a v2 model on the same held-out code.
+"""Score the v1 model (v1/training.py) against a v2 model on the same held-out code.
 
     python compare.py --lang python
     python compare.py --lang cpp --v2-model models/v2/cpp.pt --docs some/cpp/dir
@@ -28,14 +28,14 @@ import torch
 import torch.nn.functional as F
 
 V1_PATHS = {
-    "python": ("models/python_model.pt", "tokenizers/python_bpe_tokenizer.json"),
-    "cpp": ("models/cpp_inline_10m.pt", "tokenizers/cpp_bpe_tokenizer.json"),
+    "python": ("models/v1/python.pt", "tokenizers/v1/python.json"),
+    "cpp": ("models/v1/cpp.pt", "tokenizers/v1/cpp.json"),
 }
 
 
 class V1:
     def __init__(self, model_path, tokenizer_path):
-        import training  # v1 code, unchanged
+        from v1 import training  # the original model, unchanged
         self.T = training
         self.m = training.Model(tokenizer_path=tokenizer_path, model_path=model_path)
         self.model, self.device = self.m.model, self.m.device

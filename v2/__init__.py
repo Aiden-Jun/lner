@@ -1,6 +1,6 @@
 """LNER v2: a small code-completion model.
 
-Lives next to v1 (training.py / gui.py), which is left untouched so the two can be compared.
+The original model is in v1/, kept unchanged as a baseline for compare.py.
 
     python -m v2.prepare   build tokenizer + packed token files from raw source code
     python -m v2.train     train a model
