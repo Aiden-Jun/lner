@@ -137,7 +137,22 @@ class EndToEnd(unittest.TestCase):
         mask = self.c._heal_mask(b)
         self.assertTrue(mask[ids[-1]])
         for i in torch.nonzero(mask).flatten().tolist():
-            self.assertTrue(tok.token_bytes[i].startswith(b))
+            t = tok.token_bytes[i]
+            self.assertTrue(t and (t.startswith(b) or b.startswith(t)), t)
+
+    def test_heal_mask_allows_shorter_indent(self):
+        # "\n" + 8 spaces at the end of a prompt is one token, but before code the tokenizer
+        # splits it as "\n" + 7 spaces and " word", so the shorter token must be allowed.
+        tok = CodeTokenizer.load(self.tok_path)
+        end = tok.token_bytes[tok.encode("x = 1\n        ")[-1]]
+        shorter = [i for i, t in enumerate(tok.token_bytes) if t and t != end and end.startswith(t)]
+        self.assertTrue(shorter)
+        mask = self.c._heal_mask(end)
+        self.assertTrue(all(mask[i] for i in shorter))
+
+    def test_completion_after_indent(self):
+        out = self.c.complete("def compute_total(value, count):\n    total = value + count\n    ")
+        self.assertTrue(out and not out[0].isspace(), repr(out))
 
     def test_fim(self):
         out = self.c.complete("import os\nimport ", suffix="\n\ndef compute_total(value, count):\n")

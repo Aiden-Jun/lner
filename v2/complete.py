@@ -51,12 +51,16 @@ class Completer:
         self._heal_cache = {}
 
     def _heal_mask(self, prefix_bytes):
-        """Allowed first tokens when the prompt's last token was removed: those starting with its bytes."""
+        """Allowed next tokens while the bytes of the prompt's removed last token are being rebuilt:
+        tokens that start with all of them, or that are a shorter piece of them (the rest then comes
+        from later tokens). The shorter pieces matter for whitespace: the tokenizer gives an indent's
+        last space to the word after it ("\\n       " + " self"), so a prompt ending in "\\n        "
+        must be allowed to continue as the shorter indent token."""
         m = self._heal_cache.get(prefix_bytes)
         if m is None:
             allowed = torch.zeros(self.model.cfg.vocab_size, dtype=torch.bool)
             for i, b in enumerate(self._tb):
-                if b.startswith(prefix_bytes):
+                if b and (b.startswith(prefix_bytes) or prefix_bytes.startswith(b)):
                     allowed[i] = True
             m = allowed.to(self.device)
             if len(self._heal_cache) > 4096:
@@ -114,6 +118,12 @@ class Completer:
         if heal and prefix_ids and self._tb[prefix_ids[-1]]:
             healed = self._tb[prefix_ids[-1]]
             prefix_ids = prefix_ids[:-1]
+            # Trailing whitespace can span several tokens ("\n  " + "  "); take all of it back, since
+            # before code the tokenizer would have split it differently ("\n   " + " return").
+            while (healed.isspace() and len(healed) < 64 and prefix_ids
+                   and self._tb[prefix_ids[-1]] and self._tb[prefix_ids[-1]].isspace()):
+                healed = self._tb[prefix_ids[-1]] + healed
+                prefix_ids = prefix_ids[:-1]
 
         if suffix and suffix.strip():
             suffix_ids = tok.encode(suffix)[: budget // 4]
@@ -131,14 +141,17 @@ class Completer:
         pos = len(prompt)
         out = b""
         text = ""
+        remaining = healed  # bytes of the removed token not yet generated again
         for i in range(max_new_tokens):
             l = logits[0, -1].float() + self._base_mask
-            if i == 0 and healed:
-                l = l.masked_fill(~self._heal_mask(healed), float("-inf"))
+            if remaining:
+                l = l.masked_fill(~self._heal_mask(remaining), float("-inf"))
             nid = self._sample(l, temperature, top_p)
             if nid == tok.eot_id:
                 break
-            out += self._tb[nid]
+            b = self._tb[nid]
+            remaining = remaining[len(b):] if remaining.startswith(b) else b""
+            out += b
             text = out[len(healed):].decode("utf-8", errors="ignore")
             cut = self._stop_at(text, stop, base_indent)
             if cut is not None:
